@@ -1,0 +1,7 @@
+{
+  "name": "token-rings",
+  "owner": { "name": "miyxotkem" },
+  "plugins": [
+    { "name": "token-rings", "source": "./", "description": "Colored usage rings above the prompt: Claude context, 5h and 7d limits, Gemini (agy) 5h and 7d quota" }
+  ]
+}
