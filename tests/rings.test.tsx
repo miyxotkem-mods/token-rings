@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { apply, drawSvg, geminiTooltip, parseAgyTasks, parseAgyUsage, untilReset } from '../hooks/register'
+import { apply, drawLabel, drawSvg, geminiNote, geminiTooltip, parseAgyTasks, parseAgyUsage, untilReset } from '../hooks/register'
 
 const NOW = Date.parse('2026-12-03T12:00:00Z')
 
@@ -70,15 +70,12 @@ test('yellow and red rings pulse', () => {
   expect(source).toContain('class="warn"')
 })
 
-test('the Gemini hover line names the background tasks', () => {
-  expect(geminiTooltip(['Write the login form', 'Add unit tests'])).toBe('2 tác vụ nền: Write the login form · Add unit tests')
-  expect(geminiTooltip([])).toBe('không có tác vụ nền')
-  expect(geminiTooltip(undefined)).toContain('chưa')
-})
-
-test('the Gemini half starts with the divider and no left padding', () => {
-  const { source } = drawSvg([{ name: 'Gemini', color: '#fff', rings: [ring(1)] }], 0, { left: 0, divider: true })
-  expect(source).toContain('<line x1="18"')
+test('the Gemini group ends with its background task count', () => {
+  expect(geminiNote(['Write the login form', 'Add unit tests'])).toBe('2 tác vụ nền')
+  expect(geminiNote([])).toBe('')
+  expect(geminiNote(undefined)).toBe('')
+  const { source } = drawSvg([{ name: 'Gemini', color: '#fff', note: '2 tác vụ nền', rings: [ring(1)] }], 0)
+  expect(source).toContain('>2 tác vụ nền</text>')
 })
 
 test('the task listing becomes one trimmed line per task', () => {
@@ -98,4 +95,14 @@ test('a write settles every ring, so only rings it changed sweep', () => {
   expect(w).not.toBe(v)
   expect(apply(w, { tasks: [] })).toBe(w)
   expect(apply(v, { g5: g(41) }).c5.prev).toBe(25)
+})
+
+test('only the Gemini label carries the tooltip; the rings beside it have no name', () => {
+  const tip = geminiTooltip(['Write the login form', 'Add unit tests'])
+  expect(tip.split('\n')).toEqual(['Gemini: 2 tác vụ đang chạy nền', '• Write the login form', '• Add unit tests'])
+  expect(geminiTooltip([])).toContain('không có')
+  expect(drawLabel('Gemini', tip).source).toContain('<title>Gemini: 2 tác vụ')
+  const rings = drawSvg([{ name: '', color: '#fff', rings: [ring(1)] }], 0, { left: 0 }).source
+  expect(rings).not.toContain('font-weight="600">Gemini')
+  expect(rings).not.toContain('<title>')
 })

@@ -37,7 +37,7 @@ function fromLimits(limits: readonly SessionRateLimit[], kind: string): Gauge {
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;')
 
 type Ring = { gauge: Gauge; label: string }
-type Group = { name: string; color: string; rings: Ring[] }
+type Group = { name: string; color: string; rings: Ring[]; note?: string }
 
 const FONT = 13
 // Segoe UI advance widths in em, so text can be laid out without measuring it; anything else counts as 0.55em
@@ -51,20 +51,20 @@ for (const n of '0123456789') EM[n] = 0.57 // tabular digits
 const textPx = (s: string, bold = false) =>
   [...s].reduce((w, ch) => w + (EM[ch] ?? 0.55), 0) * FONT * (bold ? 1.05 : 1)
 
-const H = 28
-const R = 9
+const H = 26
+const R = 8
 const RING = 2 * R + 3 // ring plus its stroke
-const PAD = 8 // ring to its text
-const GAP = 18 // between items, and either side of the group divider
-const EDGE = 12 // padding at both ends of the row
+const PAD = 6 // ring to its text
+const GAP = 16 // between items, and either side of the group divider
+const EDGE = 8 // padding at both ends of the row
 
-// One SVG per call: "Claude ◯ 67% context  ◯ 93% 5h · 3h30 ...", or with `divider` "│ Gemini ◯ 22% 5h ..."; left/right are the end padding.
+// One SVG of groups: "Claude ◯ 67% context  ◯ 93% 5h · 3h30 ..."; a group with an empty name starts at its rings.
 // Each ring takes only its own text's width, so the gap after every item is the same GAP; group names share one column width.
 // Motion is CSS inside the SVG: an arc sweeps from its last reading (gauge.prev), yellow and red ones pulse.
 export function drawSvg(
   groups: Group[],
   now: number,
-  { left = EDGE, right = EDGE, divider = false }: { left?: number; right?: number; divider?: boolean } = {},
+  { left = EDGE, right = EDGE }: { left?: number; right?: number } = {},
 ): { source: string; width: number } {
   const C = 2 * Math.PI * R
   const cy = H / 2
@@ -86,17 +86,19 @@ export function drawSvg(
   ]
   const parts: string[] = []
   groups.forEach((g, gi) => {
-    if (gi > 0 || divider) {
-      parts.push(`<line x1="${x + GAP}" y1="6" x2="${x + GAP}" y2="${H - 6}" stroke="${TRACK}" stroke-width="1"/>`)
+    if (gi > 0) {
+      parts.push(`<line x1="${x + GAP}" y1="5" x2="${x + GAP}" y2="${H - 5}" stroke="${TRACK}" stroke-width="1"/>`)
       x += 2 * GAP
     }
-    parts.push(`<text x="${x}" y="${cy + 4.5}" fill="${FG}" font-weight="600">${g.name}</text>`)
-    x += nameW + PAD + 4
+    if (g.name) {
+      parts.push(`<text x="${x}" y="${cy + 4}" fill="${FG}" font-weight="600">${g.name}</text>`)
+      x += nameW + PAD + 4
+    }
     items[gi]!.forEach((it, ri) => {
       if (ri > 0) x += GAP
       const cx = x + RING / 2
       const warn = it.p !== null && it.p >= WARN
-      parts.push(`<circle cx="${cx}" cy="${cy}" r="${R}" fill="none" stroke="${TRACK}" stroke-width="3"/>`)
+      parts.push(`<circle cx="${cx}" cy="${cy}" r="${R}" fill="none" stroke="${TRACK}" stroke-width="2.5"/>`)
       if (it.p !== null) {
         const anims: string[] = []
         if (it.prev !== null && Math.round(it.prev) !== Math.round(it.p)) {
@@ -106,17 +108,32 @@ export function drawSvg(
         }
         if (warn) anims.push('pulse 2s ease-in-out infinite')
         const style = anims.length ? ` style="animation:${anims.join(',')}"` : ''
-        parts.push(`<circle cx="${cx}" cy="${cy}" r="${R}" fill="none" stroke="${ink(it.p)}" stroke-width="3" stroke-linecap="round" stroke-dasharray="${arc(it.p)} ${C.toFixed(1)}" transform="rotate(-90 ${cx} ${cy})"${style}/>`)
+        parts.push(`<circle cx="${cx}" cy="${cy}" r="${R}" fill="none" stroke="${ink(it.p)}" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="${arc(it.p)} ${C.toFixed(1)}" transform="rotate(-90 ${cx} ${cy})"${style}/>`)
       }
-      parts.push(`<text x="${x + RING + PAD}" y="${cy + 4.5}"><tspan fill="${ink(it.p)}" font-weight="600"${warn ? ' class="warn"' : ''}>${it.pctText}</tspan><tspan fill="${MUTED}"> ${esc(it.rest)}</tspan></text>`)
+      parts.push(`<text x="${x + RING + PAD}" y="${cy + 4}"><tspan fill="${ink(it.p)}" font-weight="600"${warn ? ' class="warn"' : ''}>${it.pctText}</tspan><tspan fill="${MUTED}"> ${esc(it.rest)}</tspan></text>`)
       x += RING + PAD + textW(it)
     })
+    if (g.note) {
+      parts.push(`<text x="${x + GAP}" y="${cy + 4}" fill="${MUTED}">${esc(g.note)}</text>`)
+      x += GAP + textPx(g.note)
+    }
   })
-  const width = Math.ceil(x + right)
-  return {
-    width,
-    source: `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${H}" viewBox="0 0 ${width} ${H}" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="${FONT}" style="font-variant-numeric: tabular-nums"><style>${css.join('')}</style>${parts.join('')}</svg>`,
-  }
+  return svgOf(Math.ceil(x + right), `<style>${css.join('')}</style>${parts.join('')}`)
+}
+
+const svgOf = (width: number, body: string) => ({
+  width,
+  source: `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${H}" viewBox="0 0 ${width} ${H}" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="${FONT}" style="font-variant-numeric: tabular-nums">${body}</svg>`,
+})
+
+// "│ Gemini" alone, with the tooltip: drawn interactive, so it changes (and reloads) only when the tooltip does
+export function drawLabel(name: string, tooltip: string): { source: string; width: number } {
+  const x = 2 * GAP
+  return svgOf(
+    Math.ceil(x + textPx(name, true) + PAD + 4),
+    `<line x1="${GAP}" y1="5" x2="${GAP}" y2="${H - 5}" stroke="${TRACK}" stroke-width="1"/>`
+      + `<text x="${x}" y="${H / 2 + 4}" fill="${FG}" font-weight="600" style="cursor:default"><title>${esc(tooltip)}</title>${name}</text>`,
+  )
 }
 
 type AgyBucket = { window?: string; remaining_fraction?: number; reset_time?: string }
@@ -168,10 +185,16 @@ const LIST_AGY = [
   `}`,
 ].join('\n')
 
+// After the Gemini rings: how many `agy -p` tasks run in the background; nothing while none run or the list is unknown
+export function geminiNote(tasks: readonly string[] | null | undefined): string {
+  return tasks?.length ? `${tasks.length} tác vụ nền` : ''
+}
+
+// The Gemini label's tooltip: one line per running task
 export function geminiTooltip(tasks: readonly string[] | null | undefined): string {
-  if (!tasks) return 'chưa đọc được tác vụ nền'
-  if (!tasks.length) return 'không có tác vụ nền'
-  return `${tasks.length} tác vụ nền: ${tasks.join(' · ')}`
+  if (!tasks) return 'Gemini: chưa đọc được tác vụ chạy nền'
+  if (!tasks.length) return 'Gemini: không có tác vụ nào đang chạy nền'
+  return [`Gemini: ${tasks.length} tác vụ đang chạy nền`, ...tasks.map(t => `• ${t}`)].join('\n')
 }
 
 let geminiBusy = false // agy can take seconds; never stack runs
@@ -239,23 +262,21 @@ export const register: Register = on => {
     // the terminal has no Svg
     if (e.props.hasSurvey || e.surface === 'terminal') return next(e)
     const u = await read($, usage)
+    // a plain image, never isInteractive: an interactive Svg is a frame that reloads, and flashes, at every new drawing
+    // Rings are plain images, which swap without a flash. Only the "│ Gemini" label is interactive, for its tooltip:
+    // an interactive Svg is a frame that reloads (and flashes) at each new drawing, and the label changes only with the task list.
     const now = await $.clock.now()
-    // Plain images, never isInteractive: an interactive Svg is a frame that reloads, and flashes, at every new drawing.
     const claude = drawSvg([{ name: 'Claude', color: FG, rings: [{ gauge: u.ctx, label: 'context' }, { gauge: u.c5, label: '5h' }, { gauge: u.c7, label: '7d' }] }], now, { right: 0 })
-    const gemini = drawSvg([{ name: 'Gemini', color: FG, rings: [{ gauge: u.g5, label: '5h' }, { gauge: u.g7, label: '7d' }] }], now, { left: 0, divider: true })
-    const { Svg, Box, Text } = $.ui.resolve(e)
+    const tip = geminiTooltip(u.tasks)
+    const label = drawLabel('Gemini', tip)
+    const gemini = drawSvg([{ name: '', color: FG, note: geminiNote(u.tasks), rings: [{ gauge: u.g5, label: '5h' }, { gauge: u.g7, label: '7d' }] }], now, { left: 0 })
+    const { Svg, Box } = $.ui.resolve(e)
     const pct = (g: Gauge) => (g.pct === null ? 'unknown' : `${Math.round(g.pct)}%`)
-    const tasks = geminiTooltip(u.tasks)
-    // the app's own hover: pointing at the Gemini group shows its background tasks after the rings, no frame involved
     return (
       <Box flexDirection="row" alignItems="center">
         <Svg source={claude.source} alt={`Claude context ${pct(u.ctx)}, 5-hour ${pct(u.c5)}, 7-day ${pct(u.c7)}`} width={claude.width} height={H} />
-        <Box key="gemini" flexDirection="row" alignItems="center">
-          <Svg source={gemini.source} alt={`Gemini 5-hour ${pct(u.g5)}, 7-day ${pct(u.g7)}; ${tasks}`} width={gemini.width} height={H} />
-          <Box display="none" hover={{ display: 'flex' }} flexShrink={1}>
-            <Text color={MUTED} wrap="truncate-end">{tasks}</Text>
-          </Box>
-        </Box>
+        <Svg source={label.source} alt={tip} width={label.width} height={H} isInteractive />
+        <Svg source={gemini.source} alt={`Gemini 5-hour ${pct(u.g5)}, 7-day ${pct(u.g7)}`} width={gemini.width} height={H} />
       </Box>
     )
   })
