@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { apply, drawLabel, drawSvg, geminiNote, geminiTooltip, parseAgyTasks, parseAgyUsage, untilReset } from '../hooks/register'
+import { apply, drawRing, drawTip, geminiTooltip, parseAgyTasks, parseAgyUsage, untilReset } from '../hooks/register'
 
 const NOW = Date.parse('2026-12-03T12:00:00Z')
 
@@ -12,20 +12,13 @@ test('reset countdown reads like the desktop app', async () => {
   expect(untilReset(null, NOW)).toBe('')
 })
 
-test('rings are white on gray, and unknown shows --%', async () => {
-  const { source, width } = drawSvg(
-    [
-      { name: 'Claude', color: '#e8835f', rings: [{ gauge: { pct: 42, resetsAt: null }, label: 'context' }, { gauge: { pct: 93, resetsAt: '2026-12-03T15:30:00Z' }, label: '5h' }] },
-      { name: 'Gemini', color: '#5fafff', rings: [{ gauge: { pct: null, resetsAt: null }, label: '7d' }] },
-    ],
-    NOW,
-  )
-  expect(source.startsWith('<svg')).toBe(true)
-  expect(source).toContain('#ececec" font-weight="600">42%')
-  expect(source).toContain('#ff5f56" font-weight="600" class="warn">93%')
-  expect(source).toContain('5h · 3h30')
-  expect(source).toContain('--%')
-  expect(width).toBeGreaterThan(200)
+const g = (pct: number | null, prev?: number | null) => ({ pct, resetsAt: null, prev })
+
+test('a ring is white on gray, and an unknown one is the track alone', () => {
+  const ring = drawRing(g(42))
+  expect(ring.startsWith('<svg')).toBe(true)
+  expect(ring).toContain('stroke="#ececec"')
+  expect(drawRing(g(null)).match(/<circle/g)?.length).toBe(1)
 })
 
 test('the band draws the rings on the desktop', async ($, on) => {
@@ -49,39 +42,19 @@ test('agy usage --json becomes used percent per window', async () => {
   expect(parseAgyUsage('{}')).toBeNull()
 })
 
-test('a window is yellow from 80% and red from 90%', () => {
-  const g = (pct: number | null) => ({ pct, resetsAt: null })
-  const { source } = drawSvg([{ name: 'Claude', color: '#fff', rings: [79, 80, 89, 90].map(p => ({ gauge: g(p), label: 'a' })) }], 0)
-  expect(source.match(/#ffcc4d/g)?.length).toBe(4) // 80% and 89%: arc + figure each
-  expect(source.match(/#ff5f56/g)?.length).toBe(2) // 90%: arc + figure
+test('a ring is yellow from 80% and red from 90%, and both pulse', () => {
+  expect(drawRing(g(79))).not.toContain('#ffcc4d')
+  expect(drawRing(g(80))).toContain('stroke="#ffcc4d"')
+  expect(drawRing(g(89))).toContain('stroke="#ffcc4d"')
+  expect(drawRing(g(90))).toContain('stroke="#ff5f56"')
+  expect(drawRing(g(85))).toContain('pulse 2s')
+  expect(drawRing(g(10))).not.toContain('pulse 2s')
 })
-
-const ring = (pct: number | null, prev?: number | null) => ({ gauge: { pct, resetsAt: null, prev }, label: 'x' })
 
 test('a changed ring sweeps from its last reading, an unchanged one does not', () => {
-  const { source } = drawSvg([{ name: 'Claude', color: '#fff', rings: [ring(50, 20), ring(30, 30)] }], 0)
-  expect(source.match(/@keyframes s\d/g)?.length).toBe(1)
-  expect(source).toContain('prefers-reduced-motion')
-})
-
-test('yellow and red rings pulse', () => {
-  const { source } = drawSvg([{ name: 'Gemini', color: '#fff', rings: [ring(85), ring(10)] }], 0)
-  expect(source.match(/pulse 2s/g)?.length).toBe(2) // the 85% arc (inline) + the .warn rule
-  expect(source).toContain('class="warn"')
-})
-
-test('the Gemini group ends with its background task count', () => {
-  expect(geminiNote(['Write the login form', 'Add unit tests'])).toBe('2 tác vụ nền')
-  expect(geminiNote([])).toBe('')
-  expect(geminiNote(undefined)).toBe('')
-  const { source } = drawSvg([{ name: 'Gemini', color: '#fff', note: '2 tác vụ nền', rings: [ring(1)] }], 0)
-  expect(source).toContain('>2 tác vụ nền</text>')
-})
-
-test('the task listing becomes one trimmed line per task', () => {
-  expect(parseAgyTasks('Write the login form\r\n  Add unit tests\r\n\r\n')).toEqual(['Write the login form', 'Add unit tests'])
-  expect(parseAgyTasks('x'.repeat(100))[0]).toHaveLength(70)
-  expect(parseAgyTasks('')).toEqual([])
+  expect(drawRing(g(50, 20))).toContain('@keyframes sweep{from{stroke-dasharray:8.8')
+  expect(drawRing(g(30, 30))).not.toContain('sweep')
+  expect(drawRing(g(30))).toContain('prefers-reduced-motion')
 })
 
 test('a write settles every ring, so only rings it changed sweep', () => {
@@ -91,18 +64,28 @@ test('a write settles every ring, so only rings it changed sweep', () => {
   expect(v.c5.prev).toBe(20)
   expect(v.ctx.prev).toBe(10)
   expect(apply(v, { c5: g(25), ctx: g(10) })).toBe(v) // nothing shown changed: no new drawing
-  const w = apply(v, { tasks: [] }) // first listing: unknown becomes empty, a change
-  expect(w).not.toBe(v)
-  expect(apply(w, { tasks: [] })).toBe(w)
   expect(apply(v, { g5: g(41) }).c5.prev).toBe(25)
 })
 
-test('only the Gemini label carries the tooltip; the rings beside it have no name', () => {
-  const tip = geminiTooltip(['Write the login form', 'Add unit tests'])
-  expect(tip.split('\n')).toEqual(['Gemini: 2 tác vụ đang chạy nền', '• Write the login form', '• Add unit tests'])
+test('the task listing becomes one trimmed line per task', () => {
+  expect(parseAgyTasks('Write the login form\r\n  Add unit tests\r\n\r\n')).toEqual(['Write the login form', 'Add unit tests'])
+  expect(parseAgyTasks('x'.repeat(100))[0]).toHaveLength(70)
+  expect(parseAgyTasks('')).toEqual([])
+})
+
+test('the Gemini tooltip lists the tasks on one line, in a clear patch', () => {
+  expect(geminiTooltip(['Write the login form', 'Add unit tests'])).toBe('Gemini: 2 tác vụ đang chạy nền — Write the login form · Add unit tests')
   expect(geminiTooltip([])).toContain('không có')
-  expect(drawLabel('Gemini', tip).source).toContain('<title>Gemini: 2 tác vụ')
-  const rings = drawSvg([{ name: '', color: '#fff', rings: [ring(1)] }], 0, { left: 0 }).source
-  expect(rings).not.toContain('font-weight="600">Gemini')
-  expect(rings).not.toContain('<title>')
+  expect(geminiTooltip(undefined)).toContain('chưa')
+  const tip = drawTip('a <b> & c')
+  expect(tip).toContain('<title>a &lt;b> &amp; c</title>')
+  expect(tip).toContain('fill="transparent"')
+})
+
+test('a new task list is a change, the same list is not', () => {
+  const g = (pct: number) => ({ pct, resetsAt: null })
+  const u = { ctx: g(1), c5: g(2), c7: g(3), g5: g(4), g7: g(5) }
+  const v = apply(u, { tasks: [] })
+  expect(v).not.toBe(u)
+  expect(apply(v, { tasks: [] })).toBe(v)
 })

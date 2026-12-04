@@ -4,9 +4,9 @@ A Claude Code mod that draws usage rings above the prompt in the desktop app and
 
 - Rings turn yellow from 80% and red from 90%, and pulse while they are.
 - A ring sweeps from its last reading to the new one when the number changes.
-- After the Gemini rings, a count of the `agy -p` tasks running in the background; pointing at the word "Gemini" lists them (Windows only).
-- The rings are plain images, so new numbers swap in without a flash; only the "Gemini" label is interactive, for its tooltip.
+- Each ring is a small image and the figures are the app's own text, so new numbers swap in without a flash and the items stay evenly spaced.
 - Gemini numbers need the `agy` CLI on `PATH`; without it those rings show `--%`.
+- Pointing at the word "Gemini" shows the `agy -p` tasks running in the background, on one line (Windows only).
 - Readings refresh every minute and after each turn. Nothing here calls a model, so it costs no tokens.
 
 ## Install
