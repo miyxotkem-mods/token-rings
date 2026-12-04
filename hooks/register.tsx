@@ -55,7 +55,8 @@ export function drawRing(g: Gauge): string {
       css.push(`@keyframes sweep{from{stroke-dasharray:${arc(g.prev)} ${C.toFixed(1)}}}`)
       anims.push('sweep .9s ease-out')
     }
-    if (g.pct >= WARN) anims.push('pulse 2s ease-in-out infinite')
+    // yellow pulses slowly; red, faster
+    if (g.pct >= WARN) anims.push(`pulse ${g.pct >= DANGER ? '0.8s' : '2s'} ease-in-out infinite`)
     const style = anims.length ? ` style="animation:${anims.join(',')}"` : ''
     parts.push(`<circle cx="${c}" cy="${c}" r="${R}" fill="none" stroke="${ink(g.pct)}" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="${arc(g.pct)} ${C.toFixed(1)}" transform="rotate(-90 ${c} ${c})"${style}/>`)
   }
@@ -103,11 +104,20 @@ export function apply(u: Usage, patch: Partial<Usage>): Usage {
   return out
 }
 
-// One line per running `agy -p` task (a delegate, review or team worker): the first line of its brief that is not a heading.
-// LIST_AGY prints those lines itself: PowerShell 5's JSON breaks on some characters briefs carry.
+const EFFORTS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max']
+
+// One entry per running `agy -p` task (a delegate, review or team worker), from LIST_AGY's "<brief line>\t<--model value>"
+// lines: the first line of the brief that is not a heading, cut short, then its model and effort, as in
+// "Implement the climb card [gemini-4-hydrogen · xhigh]". agy names a model "<family>-<effort>".
 export function parseAgyTasks(stdout: string): string[] {
-  return stdout.split(/\r?\n/).map(l => l.trim()).filter(Boolean)
-    .map(l => (l.length > 70 ? `${l.slice(0, 69)}…` : l))
+  return stdout.split(/\r?\n/).map(l => l.trim()).filter(Boolean).map(l => {
+    const [brief = '', model = ''] = l.split('\t')
+    const title = brief.length > 48 ? `${brief.slice(0, 47).trimEnd()}…` : brief
+    if (!model) return title
+    const dash = model.lastIndexOf('-')
+    const effort = model.slice(dash + 1)
+    return EFFORTS.includes(effort) ? `${title} [${model.slice(0, dash)} · ${effort}]` : `${title} [${model}]`
+  })
 }
 
 // shortcut: Windows only (PowerShell + CIM); elsewhere the list stays unknown, add a ps-based query if that matters
@@ -117,17 +127,19 @@ const LIST_AGY = [
   `  $c = $_.CommandLine; $i = $c.IndexOf(' -p ')`,
   `  if ($i -ge 0) {`,
   `    $l = $c.Substring($i + 4).TrimStart(' ', '"') -split '\\r?\\n' | ForEach-Object { $_.Trim() } | Where-Object { $_ -and -not $_.StartsWith('#') } | Select-Object -First 1`,
-  `    if ($l) { $l } else { 'agy task' }`,
+  `    if (-not $l) { $l = 'agy task' }`,
+  // the last --model on the line: the brief before it may quote the flag too
+  `    $m = [regex]::Matches($c, '--model\\s+"?([^\\s"]+)') | Select-Object -Last 1`,
+  `    $l + [char]9 + $(if ($m) { $m.Groups[1].Value } else { '' })`,
   `  }`,
   `}`,
 ].join('\n')
 
-
 // The Gemini tooltip, on one line: the app's tooltips fold line breaks
 export function geminiTooltip(tasks: readonly string[] | null | undefined): string {
-  if (!tasks) return 'Gemini: chưa đọc được tác vụ chạy nền'
-  if (!tasks.length) return 'Gemini: không có tác vụ nào đang chạy nền'
-  return `Gemini: ${tasks.length} tác vụ đang chạy nền — ${tasks.join(' · ')}`
+  if (!tasks) return 'Gemini: background tasks not read yet'
+  if (!tasks.length) return 'Gemini: no background tasks'
+  return `Gemini: ${tasks.length} background task${tasks.length > 1 ? 's' : ''} — ${tasks.join(' · ')}`
 }
 
 let geminiBusy = false // agy can take seconds; never stack runs

@@ -1,6 +1,6 @@
 {
   "name": "token-rings",
-  "version": "0.5.1",
+  "version": "0.5.3",
   "description": "Colored usage rings above the prompt: Claude context, 5h and 7d limits, Gemini (agy) 5h and 7d quota",
   "types": "./types/index.d.ts"
 }

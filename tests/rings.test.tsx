@@ -49,6 +49,8 @@ test('a ring is yellow from 80% and red from 90%, and both pulse', () => {
   expect(drawRing(g(90))).toContain('stroke="#ff5f56"')
   expect(drawRing(g(85))).toContain('pulse 2s')
   expect(drawRing(g(10))).not.toContain('pulse 2s')
+  expect(drawRing(g(95))).toContain('pulse 0.8s')
+  expect(drawRing(g(95))).not.toContain('pulse 2s')
 })
 
 test('a changed ring sweeps from its last reading, an unchanged one does not', () => {
@@ -67,16 +69,21 @@ test('a write settles every ring, so only rings it changed sweep', () => {
   expect(apply(v, { g5: g(41) }).c5.prev).toBe(25)
 })
 
-test('the task listing becomes one trimmed line per task', () => {
-  expect(parseAgyTasks('Write the login form\r\n  Add unit tests\r\n\r\n')).toEqual(['Write the login form', 'Add unit tests'])
-  expect(parseAgyTasks('x'.repeat(100))[0]).toHaveLength(70)
+test('each task becomes a short title with its model and effort', () => {
+  expect(parseAgyTasks('Write the login form\tgemini-4-hydrogen-xhigh\r\n  Add unit tests\tgemini-3.8-flash-low\r\n\r\n'))
+    .toEqual(['Write the login form [gemini-4-hydrogen · xhigh]', 'Add unit tests [gemini-3.8-flash · low]'])
+  expect(parseAgyTasks('Fix it\tsome-model')).toEqual(['Fix it [some-model]']) // no effort suffix: the model as given
+  expect(parseAgyTasks('Fix it\t')).toEqual(['Fix it']) // no --model at all
+  expect(parseAgyTasks(`${'x'.repeat(100)}\tgemini-4-neon-high`)).toEqual([`${'x'.repeat(47)}… [gemini-4-neon · high]`])
   expect(parseAgyTasks('')).toEqual([])
 })
 
-test('the Gemini tooltip lists the tasks on one line, in a clear patch', () => {
-  expect(geminiTooltip(['Write the login form', 'Add unit tests'])).toBe('Gemini: 2 tác vụ đang chạy nền — Write the login form · Add unit tests')
-  expect(geminiTooltip([])).toContain('không có')
-  expect(geminiTooltip(undefined)).toContain('chưa')
+test('the Gemini tooltip lists the tasks on one line, in English, in a clear patch', () => {
+  expect(geminiTooltip(['Write the login form [gemini-4-hydrogen · xhigh]', 'Add unit tests [gemini-3.8-flash · low]']))
+    .toBe('Gemini: 2 background tasks — Write the login form [gemini-4-hydrogen · xhigh] · Add unit tests [gemini-3.8-flash · low]')
+  expect(geminiTooltip(['One'])).toBe('Gemini: 1 background task — One')
+  expect(geminiTooltip([])).toBe('Gemini: no background tasks')
+  expect(geminiTooltip(undefined)).toBe('Gemini: background tasks not read yet')
   const tip = drawTip('a <b> & c')
   expect(tip).toContain('<title>a &lt;b> &amp; c</title>')
   expect(tip).toContain('fill="transparent"')
