@@ -14,15 +14,15 @@ A Claude Code mod that draws usage rings above the prompt in the desktop app and
 At the prompt of a terminal session:
 
 ```
-/plugin install token-rings --marketplace miyxotkem/token-rings
+/plugin install token-rings --marketplace miyxotkem-mods/token-rings
 ```
 
 From a shell:
 
 ```
-claude plugin install token-rings --marketplace miyxotkem/token-rings
+claude plugin install token-rings --marketplace miyxotkem-mods/token-rings
 ```
 
-In the desktop app, where `/plugin` does not run: click + next to the prompt box, then Plugins, Add marketplace with `miyxotkem/token-rings`, then Add plugin.
+In the desktop app, where `/plugin` does not run: click + next to the prompt box, then Plugins, Add marketplace with `miyxotkem-mods/token-rings`, then Add plugin.
 
 This repository is private: the install works only for people who can read it on GitHub and whose machine already holds a git credential for github.com (an SSH key, or `gh auth login` then `gh auth setup-git`).
