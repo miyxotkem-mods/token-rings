@@ -2,7 +2,7 @@
 
 A Claude Code mod that draws usage rings above the prompt in the desktop app and VS Code: Claude context, Claude 5-hour and 7-day limits, and Gemini (agy) 5-hour and weekly quota, each with the time left until it resets.
 
-- Rings turn yellow from 80% and red from 90%, and pulse while they are.
+- Rings turn yellow from 70% and red from 90%, and pulse while they are.
 - A ring sweeps from its last reading to the new one when the number changes.
 - Each ring is a small image and the figures are the app's own text, so new numbers swap in without a flash and the items stay evenly spaced.
 - Gemini numbers need the `agy` CLI on `PATH`; without it those rings show `--%`.

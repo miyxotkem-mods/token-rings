@@ -15,7 +15,7 @@ const MUTED = '#9a9a9a'
 const TRACK = '#4a4a4a'
 const YELLOW = '#ffcc4d' // arc and figure from WARN, red from DANGER; both pulse
 const RED = '#ff5f56'
-const WARN = 80
+const WARN = 70
 const DANGER = 90
 const ink = (p: number | null) => (p === null ? MUTED : p >= DANGER ? RED : p >= WARN ? YELLOW : FG)
 

@@ -42,9 +42,9 @@ test('agy usage --json becomes used percent per window', async () => {
   expect(parseAgyUsage('{}')).toBeNull()
 })
 
-test('a ring is yellow from 80% and red from 90%, and both pulse', () => {
-  expect(drawRing(g(79))).not.toContain('#ffcc4d')
-  expect(drawRing(g(80))).toContain('stroke="#ffcc4d"')
+test('a ring is yellow from 70% and red from 90%, and both pulse', () => {
+  expect(drawRing(g(69))).not.toContain('#ffcc4d')
+  expect(drawRing(g(70))).toContain('stroke="#ffcc4d"')
   expect(drawRing(g(89))).toContain('stroke="#ffcc4d"')
   expect(drawRing(g(90))).toContain('stroke="#ff5f56"')
   expect(drawRing(g(85))).toContain('pulse 2s')
