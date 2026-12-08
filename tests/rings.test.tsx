@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { apply, drawRing, drawTip, geminiTooltip, newest, parseAgyTasks, parseAgyUsage, stamped, untilReset } from '../hooks/register'
+import { apply, dogTurn, drawDog, drawRing, drawTip, geminiTooltip, newest, parseAgyTasks, parseAgyUsage, stamped, untilReset } from '../hooks/register'
 
 const NOW = Date.parse('2026-12-03T12:00:00Z')
 
@@ -159,4 +159,29 @@ test('a ring just spent sends a wave through it and fades its ! in; one that sta
     expect(still).not.toContain('wave')
     expect(still).toContain('pulse 0.8s')
   }
+})
+
+test('the dog always faces the way it runs, and snatches the name when the name goes', () => {
+  const turn = dogTurn()
+  turn.forEach(([p, x, f], i) => {
+    if (!i) return
+    const [q, w] = turn[i - 1]
+    expect(p).toBeGreaterThan(q)
+    if (x !== w) expect(Math.sign(x - w)).toBe(f)
+  })
+  expect(turn.find(([, , f], i) => i && f === -1 && turn[i + 1]?.[1] === turn[i][1])?.[0]).toBe(76) // the snatch, 38% of the period
+  const claude = drawDog('Claude', false)
+  expect(claude).toContain('0%,38%{transform:scale(1);opacity:1}')
+  expect(claude).toContain('>Claude</text>')
+  expect(claude).not.toContain('-30s')
+  expect(drawDog('Gemini', true)).toContain('linear -30s infinite')
+  expect(drawDog('a<b', false)).toContain('a&lt;b')
+})
+
+test('the band draws each group name with its dog', async ($, on) => {
+  on('clock.now', () => ({ value: NOW }))
+  const ui = await $.ui.mount({ plugin: 'token-rings', surface: 'desktop', component: 'AbovePrompt', props: { hasSurvey: false } as never })
+  const svgs = await ui.findAll({ type: 'Svg' }) as { props?: { alt?: string } }[]
+  expect(svgs.map(s => s.props?.alt)).toEqual(expect.arrayContaining(['Claude', 'Gemini']))
+  await ui.unmount()
 })

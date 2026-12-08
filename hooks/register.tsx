@@ -92,6 +92,86 @@ export function drawRing(g: Gauge, colored = true): string {
   return svgOf(RING, RING, `<style>${css.join('')}</style>${parts.join('')}`)
 }
 
+// The poodle that lives by the group names. Each name is drawn in one image with the dog: it runs to and fro beside
+// the name and, once a lap, snatches the name, carries it off and spits it back. The two images share one timeline:
+// the dog has its turn by "Claude", runs off, then has its turn by "Gemini" (that one starts half a period on).
+// shortcut: each redraw of the band restarts the animation, so the period stays a minute, the band's own redraw tick
+export const DOG_W = 128
+export const DOG_H = 20
+const DOG_PERIOD = 60 // seconds; each name has the dog half of it
+const DOG_FUR = '#c99462', DOG_SHADE = '#ad7a4c', DOG_LIGHT = '#e3b98c', DOG_MUZZLE = '#dcae80', DOG_PAW = '#5c3624', DOG_INK = '#1d1410'
+const dogLeg = (x: number, fill: string, cls: string) =>
+  `<g class="${cls}"><rect x="${x - 2.8}" y="24" width="5.6" height="19" rx="2.8" fill="${fill}"/><ellipse cx="${x + 0.7}" cy="43.6" rx="3.6" ry="2.5" fill="${DOG_PAW}"/></g>`
+// drawn facing right in a 76 x 52 box, from the owner's photos: apricot, round head, short muzzle, open smile,
+// round drop ears, a stub tail that is a round pom, long legs, dark brown paws
+const DOG_BODY = [
+  `<g class="bob">`,
+  dogLeg(16, DOG_SHADE, 'fb'), dogLeg(38, DOG_SHADE, 'fa'),
+  `<g class="tail"><rect x="9.6" y="12" width="2.6" height="5" rx="1.3" fill="${DOG_FUR}"/><circle cx="10" cy="10.6" r="4" fill="${DOG_FUR}"/></g>`,
+  `<rect x="11" y="15" width="33" height="15" rx="7.5" fill="${DOG_FUR}"/><circle cx="15" cy="21" r="8" fill="${DOG_FUR}"/>`,
+  `<ellipse cx="25" cy="16.4" rx="11" ry="1.6" fill="${DOG_LIGHT}" opacity=".5"/>`,
+  dogLeg(20, DOG_FUR, 'fa'), dogLeg(42, DOG_FUR, 'fb'),
+  `<ellipse cx="42.5" cy="21" rx="7" ry="8" fill="${DOG_FUR}"/>`,
+  `<circle cx="51.5" cy="13" r="10" fill="${DOG_FUR}"/><ellipse cx="50.5" cy="5.6" rx="8.6" ry="5.2" fill="${DOG_FUR}"/>`,
+  `<ellipse cx="59.8" cy="17" rx="5" ry="4" fill="${DOG_MUZZLE}"/>`,
+  `<ellipse cx="63.4" cy="15.4" rx="2.1" ry="1.8" fill="${DOG_INK}"/>`,
+  `<path d="M58.2 19.2 q2.8 2.8 5.6 0 q-.4 2.6 -2.8 2.8 q-2.4 -.2 -2.8 -2.8z" fill="#3a1f16"/>`,
+  `<path d="M59 19.7 h4" stroke="#fff" stroke-width=".9" stroke-linecap="round" stroke-dasharray=".7 .6"/>`,
+  `<ellipse cx="56.6" cy="11.4" rx="1.5" ry="1.7" fill="${DOG_INK}"/><circle cx="57.1" cy="10.8" r=".55" fill="#fff"/>`,
+  `<g class="ear"><ellipse cx="46.2" cy="17" rx="4.4" ry="7.2" fill="${DOG_SHADE}"/></g>`,
+  `</g>`,
+].join('')
+
+// One turn by a name, as [percent of the turn, x of the dog's middle, facing (1 right, -1 left)]: in from the left,
+// laps beside the name, a dash to snatch it, off to the right with it, the spit, and off the right edge.
+type Waypoint = [number, number, 1 | -1]
+const NEAR = 62, FAR = DOG_W - 13, SNATCH = 54, OFF = DOG_W + 16
+export function dogTurn(): Waypoint[] {
+  const w: Waypoint[] = [[0, -16, 1], [5, FAR, 1]]
+  let at = 5, x = FAR
+  while (at + 8 <= 69) { at += 8; x = x === FAR ? NEAR : FAR; w.push([at, x, x === NEAR ? -1 : 1]) }
+  if (x === NEAR) w.push([at += 4, FAR, 1])
+  w.push([76, SNATCH, -1], [78, SNATCH, -1], [84, FAR, 1], [88, FAR, 1], [92, FAR, -1], [100, OFF, 1])
+  return w
+}
+const TURN = 0.08 // percent of the period a turn about takes
+export function drawDog(label: string, second: boolean): string {
+  const half = (p: number) => +(p / 2).toFixed(2)
+  // a waypoint's facing is the way the dog runs to it; it turns about on the spot before a leg the other way
+  const frames: string[] = []
+  const turn = dogTurn()
+  turn.forEach(([p, x, f], i) => {
+    const at = half(p)
+    frames.push(`${at}%{transform:translate(${x}px,0) scale(${f},1)}`)
+    const next = turn[i + 1]
+    if (next && next[2] !== f) frames.push(`${+(at + TURN).toFixed(2)}%{transform:translate(${x}px,0) scale(${next[2]},1)}`)
+  })
+  frames.push(`100%{transform:translate(${OFF}px,0) scale(1,1)}`)
+  const delay = second ? ` -${DOG_PERIOD / 2}s` : ''
+  const css = [
+    `@keyframes run{${frames.join('')}}`,
+    // the name: gone at the snatch (38% of the period), back with a pop at the spit (44%)
+    '@keyframes name{0%,38%{transform:scale(1);opacity:1}38.4%,44%{transform:scale(0);opacity:0}44.6%{transform:scale(1.12);opacity:1}45.2%,100%{transform:scale(1);opacity:1}}',
+    '@keyframes held{0%,39%{opacity:0}39.1%,43.9%{opacity:1}44%,100%{opacity:0}}',
+    '@keyframes bob{50%{transform:translateY(-2px)}}@keyframes fa{0%,100%{transform:rotate(-22deg)}50%{transform:rotate(22deg)}}',
+    '@keyframes fb{0%,100%{transform:rotate(22deg)}50%{transform:rotate(-22deg)}}@keyframes ear{50%{transform:rotate(9deg)}}',
+    '@keyframes tail{50%{transform:rotate(-25deg)}}',
+    `.dog{transform-box:view-box;transform-origin:0 0;transform:translate(${OFF}px,0);animation:run ${DOG_PERIOD}s linear${delay} infinite}`,
+    `.name{transform-box:fill-box;transform-origin:50% 60%;animation:name ${DOG_PERIOD}s linear${delay} infinite}`,
+    `.held{opacity:0;animation:held ${DOG_PERIOD}s linear${delay} infinite}`,
+    '.bob{animation:bob .36s ease-in-out infinite}.fa,.fb{transform-box:fill-box;transform-origin:50% 8%}',
+    '.fa{animation:fa .36s ease-in-out infinite}.fb{animation:fb .36s ease-in-out infinite}',
+    '.ear{transform-box:fill-box;transform-origin:50% 10%;animation:ear .36s ease-in-out infinite}',
+    '.tail{transform-box:fill-box;transform-origin:80% 100%;animation:tail .2s ease-in-out infinite}',
+    '@media (prefers-reduced-motion:reduce){*{animation:none!important}.dog{display:none}}',
+  ]
+  const font = 'font-family="system-ui,-apple-system,Segoe UI,sans-serif" font-weight="600"'
+  return svgOf(DOG_W, DOG_H, `<style>${css.join('')}</style>`
+    + `<text class="name" x="3" y="14.5" font-size="12" ${font} fill="${FG}">${escXml(label)}</text>`
+    + `<g class="dog"><g transform="translate(-14 .4) scale(.37)">${DOG_BODY}</g>`
+    + `<text class="held" x="9.5" y="8.6" font-size="5" ${font} fill="${FG}">${escXml(label)}</text></g>`)
+}
+
 // The thin rule between the Claude and Gemini groups
 const DIVIDER = svgOf(1, RING, `<line x1="0.5" y1="1" x2="0.5" y2="${RING - 1}" stroke="${TRACK}" stroke-width="1"/>`)
 
@@ -314,20 +394,20 @@ export const register: Register = on => {
         </Box>
       )
     }
-    const name = (text: string) => <Text size="footnote" color={FG} weight="semibold" wrap="truncate-end">{text}</Text>
+    const name = (text: string, second: boolean) => <Svg source={drawDog(text, second)} alt={text} width={DOG_W} height={DOG_H} />
     // five items: equal padding at both ends, the room left over spread evenly between items (the gap is only a minimum);
     // each group's name rides in its first item, the divider before "Gemini"
     // paddingTop: the band sits its row ~2 px high; 0.15 of a cell above it (~3 px) lowers it ~1.5 px to the middle ("xs" was too much)
     return (
       <Box flexDirection="row" alignItems="center" justifyContent="space-between" flexGrow={1} width="100%" gap="sm" paddingX="md" paddingTop={0.15}>
-        {item('ctx', u.ctx, 'context', name('Claude'))}
+        {item('ctx', u.ctx, 'context', name('Claude', false))}
         {item('c5', u.c5, '5h')}
         {item('c7', u.c7, '7d')}
         {item('g5', u.g5, '5h', (
           <Box flexDirection="row" alignItems="center" gap="md">
             <Svg source={DIVIDER} alt="" width={1} height={RING} />
             <Box position="relative">
-              {name('Gemini')}
+              {name('Gemini', true)}
               <Box position="absolute" top={0} left={0}>
                 <Svg source={drawTip(tip)} alt={tip} width={TIP_W} height={TIP_H} isInteractive />
               </Box>
