@@ -8,6 +8,8 @@ const EMPTY: Gauge = { pct: null, resetsAt: null }
 const usage = atom({ plugin: 'token-rings', key: 'usage' } as const, {
   ctx: EMPTY, c5: EMPTY, c7: EMPTY, g5: EMPTY, g7: EMPTY,
 } as Usage)
+// /ring-colors: yellow, red and green on or off; the pulse, the ! and the check stay either way
+const colors = atom({ plugin: 'token-rings', key: 'colors' } as const, true)
 
 // monochrome: white figures and arcs on a dark track, gray labels
 const FG = '#ececec'
@@ -15,9 +17,12 @@ const MUTED = '#9a9a9a'
 const TRACK = '#4a4a4a'
 const YELLOW = '#ffcc4d' // arc and figure from WARN, red from DANGER; both pulse
 const RED = '#ff5f56'
+const GREEN = '#5dcaa5' // a full quota (0% used)
 const WARN = 70
 const DANGER = 90
-const ink = (p: number | null) => (p === null ? MUTED : p >= DANGER ? RED : p >= WARN ? YELLOW : FG)
+const isFull = (p: number | null) => p !== null && Math.round(p) <= 0
+const ink = (p: number | null, colored = true) =>
+  p === null ? MUTED : !colored ? FG : p >= DANGER ? RED : p >= WARN ? YELLOW : isFull(p) ? GREEN : FG
 
 // "3h30", "2d8h", "12m"; empty once the reset time has passed or is unknown
 export function untilReset(iso: string | null, now: number): string {
@@ -42,23 +47,47 @@ const svgOf = (width: number, height: number, body: string) =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" >${body}</svg>`
 
 // One ring as its own small image. Motion is CSS inside it: the arc sweeps from its last reading (gauge.prev),
-// and a yellow or red one pulses.
-export function drawRing(g: Gauge): string {
+// and a yellow or red one pulses. Spent (100%) it carries a !; full (0%) it is a whole ring with a check. Just refilled,
+// the ring spins once as it draws itself whole, then the check is drawn in. Just spent, the ring closes, a red wave
+// runs out through it, and the ! fades in.
+const CHECK_LEN = 8.1 // length of the check's path, for drawing it in
+export function drawRing(g: Gauge, colored = true): string {
   const C = 2 * Math.PI * R
   const c = RING / 2
   const arc = (p: number) => ((Math.min(100, Math.max(0, p)) / 100) * C).toFixed(1)
   const parts = [`<circle cx="${c}" cy="${c}" r="${R}" fill="none" stroke="${TRACK}" stroke-width="2.5"/>`]
   const css = ['@keyframes pulse{50%{opacity:.35}}', '@media (prefers-reduced-motion:reduce){*{animation:none!important}}']
   if (g.pct !== null) {
+    const full = isFull(g.pct)
+    const refilled = full && g.prev != null && Math.round(g.prev) > 0
+    const spent = g.pct >= 100 && g.prev != null && Math.round(g.prev) < 100
     const anims: string[] = []
-    if (g.prev != null && Math.round(g.prev) !== Math.round(g.pct)) {
+    if (refilled) {
+      css.push(`@keyframes sweep{from{stroke-dasharray:0 ${C.toFixed(1)}}}`, '@keyframes spin{from{transform:rotate(-360deg)}}',
+        `@keyframes tick{from{stroke-dashoffset:${CHECK_LEN}}}`)
+      anims.push('sweep 1s ease-in-out')
+    } else if (g.prev != null && Math.round(g.prev) !== Math.round(g.pct)) {
       css.push(`@keyframes sweep{from{stroke-dasharray:${arc(g.prev)} ${C.toFixed(1)}}}`)
       anims.push('sweep .9s ease-out')
     }
     // yellow pulses slowly; red, faster
     if (g.pct >= WARN) anims.push(`pulse ${g.pct >= DANGER ? '0.8s' : '2s'} ease-in-out infinite`)
     const style = anims.length ? ` style="animation:${anims.join(',')}"` : ''
-    parts.push(`<circle cx="${c}" cy="${c}" r="${R}" fill="none" stroke="${ink(g.pct)}" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="${arc(g.pct)} ${C.toFixed(1)}" transform="rotate(-90 ${c} ${c})"${style}/>`)
+    const color = ink(g.pct, colored)
+    const ring = `<circle cx="${c}" cy="${c}" r="${R}" fill="none" stroke="${color}" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="${arc(full ? 100 : g.pct)} ${C.toFixed(1)}" transform="rotate(-90 ${c} ${c})"${style}/>`
+    parts.push(refilled ? `<g style="transform-origin:${c}px ${c}px;animation:spin 1s ease-in-out">${ring}</g>` : ring)
+    if (g.pct >= 100) {
+      // the image ends just past the ring, so the wave starts inside it and fades at the edge
+      if (spent) {
+        css.push('@keyframes wave{from{transform:scale(.45);opacity:0}15%{opacity:.9}to{transform:scale(1.18);opacity:0}}', '@keyframes show{from{opacity:0}}')
+        parts.push(`<circle cx="${c}" cy="${c}" r="${R}" fill="none" stroke="${color}" stroke-width="1.2" style="transform-box:view-box;transform-origin:${c}px ${c}px;animation:wave .9s ease-out .9s both"/>`)
+      }
+      const bang = spent ? ' style="animation:show .3s ease-out .9s backwards,pulse 0.8s ease-in-out 1.2s infinite"' : style
+      parts.push(`<g fill="${color}"${bang}><rect x="${c - 0.9}" y="4.4" width="1.8" height="5.4" rx="0.9"/><circle cx="${c}" cy="12.2" r="1"/></g>`)
+    } else if (full) {
+      const draw = refilled ? ` stroke-dasharray="${CHECK_LEN}" style="animation:tick .4s ease-out 1s both"` : ''
+      parts.push(`<path d="M5.7 8.8l2 2 3.6-3.8" fill="none" stroke="${color}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"${draw}/>`)
+    }
   }
   return svgOf(RING, RING, `<style>${css.join('')}</style>${parts.join('')}`)
 }
@@ -221,7 +250,14 @@ export const register: Register = on => {
     await readClaude($)
     void readGemini($) // not awaited: agy takes seconds and the session should not wait on it
     // every minute (also redraws the reset countdowns), plus after each turn (below)
+    const syncColors = async () => {
+      const v = await $.store.get('colors').catch(() => null)
+      if (typeof v === 'boolean') await update($, colors, () => v)
+    }
+    await syncColors()
+    await $.command.register({ name: 'ring-colors', description: 'Turn the ring colors (yellow, red, green) on or off' })
     $.clock.every(60000, () => {
+      void syncColors().catch(() => {})
       void readClaude($).catch(() => {})
       void readGemini($)
     })
@@ -242,6 +278,13 @@ export const register: Register = on => {
     return next(e)
   })
 
+  on('command.run', { command: 'ring-colors' }, async $ => {
+    let lit = true
+    await update($, colors, v => (lit = !v))
+    await $.store.set('colors', lit).catch(() => {}) // every session, and the next ones
+    return { text: `Ring colors ${lit ? 'on' : 'off'}.` }
+  })
+
   on('turn.complete', async ($, e, next) => {
     void readGemini($, true)
     return next(e)
@@ -251,6 +294,7 @@ export const register: Register = on => {
     // the terminal has no Svg
     if (e.props.hasSurvey || e.surface === 'terminal') return next(e)
     const u = await read($, usage)
+    const colored = await read($, colors)
     // Rings are small plain images, which swap without a flash; figures and labels are the app's own Text, so the app
     // measures them. Items never shrink or wrap, and the row spreads them evenly across the band.
     const now = await $.clock.now()
@@ -262,9 +306,9 @@ export const register: Register = on => {
       return (
         <Box key={key} flexDirection="row" alignItems="center" gap="sm" flexShrink={0}>
           {lead}
-          <Svg source={drawRing(g)} alt={`${name} ${pct(g)}`} width={RING} height={RING} />
+          <Svg source={drawRing(g, colored)} alt={`${name} ${pct(g)}`} width={RING} height={RING} />
           <Text size="footnote" tabular wrap="truncate-end">
-            <Text color={ink(g.pct)} weight="semibold">{pct(g)}</Text>
+            <Text color={ink(g.pct, colored)} weight="semibold">{pct(g)}</Text>
             <Text color={MUTED}>{left ? ` ${name} · ${left}` : ` ${name}`}</Text>
           </Text>
         </Box>
