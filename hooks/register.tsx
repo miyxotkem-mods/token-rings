@@ -144,33 +144,72 @@ export function geminiTooltip(tasks: readonly string[] | null | undefined): stri
 
 let geminiBusy = false // agy can take seconds; never stack runs
 
+// Readings shared by all sessions through $.store (one JSON file they all read). A session's own rate limits are those
+// of its last request, so an idle one would show old figures; and one agy run a minute serves every session.
+type SharedClaude = { c5: Gauge; c7: Gauge; at: number }
+type SharedGemini = { g5?: Gauge; g7?: Gauge; tasks?: string[]; at: number }
+const GEMINI_EVERY = 55000 // under the minute timer, so the session whose turn it is never just misses it
+
+// the store is a file on disk: take only what has the shape we wrote
+export const stamped = <T extends { at: number }>(v: unknown): T | null =>
+  v && typeof v === 'object' && typeof (v as { at?: unknown }).at === 'number' ? v as T : null
+
+export const newest = <T extends { at: number }>(a: T | null, b: T | null): T | null =>
+  !a ? b : !b ? a : b.at > a.at ? b : a
+
+let mine: SharedClaude | null = null // this session's last fresh rate limits
+
 async function readClaude($: Engine) {
   const s = await $.session.usage()
+  const shared = stamped<SharedClaude>(await $.store.get('claude').catch(() => null))
+  const best = newest(mine, shared)
   await update($, usage, u => apply(u, {
     ctx: { pct: s.context.percent ?? u.ctx.pct, resetsAt: null },
-    c5: s.rateLimits.length ? fromLimits(s.rateLimits, 'five_hour') : u.c5,
-    c7: s.rateLimits.length ? fromLimits(s.rateLimits, 'seven_day') : u.c7,
+    c5: best ? best.c5 : s.rateLimits.length ? fromLimits(s.rateLimits, 'five_hour') : u.c5,
+    c7: best ? best.c7 : s.rateLimits.length ? fromLimits(s.rateLimits, 'seven_day') : u.c7,
   }))
 }
 
-async function readGemini($: Engine) {
+// force: after a turn, read now rather than take a reading up to a minute old
+async function readGemini($: Engine, force = false) {
   if (geminiBusy) return
   geminiBusy = true
-  const patch: Partial<Usage> = {}
   try {
-    const { exitCode, stdout } = await $.process.run(['agy', 'usage', '--json'], { timeoutMs: 30000 })
-    const g = exitCode === 0 ? parseAgyUsage(stdout) : null
-    if (g) Object.assign(patch, g)
-  } catch {
-    // agy missing, offline or slow: keep the last reading
-  }
-  try {
-    const r = await $.process.run(['powershell', '-NoProfile', '-NonInteractive', '-Command', LIST_AGY], { timeoutMs: 15000 })
-    if (r.exitCode === 0) patch.tasks = parseAgyTasks(r.stdout)
-  } catch {
-    // no PowerShell: keep the last list
-  }
-  try {
+    const now = await $.clock.now()
+    let shared: SharedGemini | null = null
+    let version: number | undefined
+    try {
+      const held = await $.store.get('gemini', { isVersioned: true })
+      shared = stamped<SharedGemini>(held.value)
+      version = held.version
+    } catch {
+      // store locked or unreadable: read agy here, as before
+    }
+    if (!force && shared && now - shared.at < GEMINI_EVERY) {
+      const { g5, g7, tasks } = shared
+      await update($, usage, u => apply(u, { ...(g5 && { g5 }), ...(g7 && { g7 }), ...(tasks && { tasks }) }))
+      return
+    }
+    // claim this run, so the other sessions take its result instead of starting agy themselves
+    if (version !== undefined) {
+      const claim = await $.store.set('gemini', { ...shared, at: now }, { ifVersion: version }).catch(() => null)
+      if (claim && !claim.isSet) return
+    }
+    const patch: Partial<Usage> = {}
+    try {
+      const { exitCode, stdout } = await $.process.run(['agy', 'usage', '--json'], { timeoutMs: 30000 })
+      const g = exitCode === 0 ? parseAgyUsage(stdout) : null
+      if (g) Object.assign(patch, g)
+    } catch {
+      // agy missing, offline or slow: keep the last reading
+    }
+    try {
+      const r = await $.process.run(['powershell', '-NoProfile', '-NonInteractive', '-Command', LIST_AGY], { timeoutMs: 15000 })
+      if (r.exitCode === 0) patch.tasks = parseAgyTasks(r.stdout)
+    } catch {
+      // no PowerShell: keep the last list
+    }
+    await $.store.set('gemini', { ...shared, ...patch, at: now }).catch(() => {})
     await update($, usage, u => apply(u, patch))
   } finally {
     geminiBusy = false
@@ -190,16 +229,21 @@ export const register: Register = on => {
   })
 
   on('session.measure', async ($, e, next) => {
+    // fresh from this session's own request: hand it to the idle sessions too
+    if (e.rateLimits.length) {
+      mine = { c5: fromLimits(e.rateLimits, 'five_hour'), c7: fromLimits(e.rateLimits, 'seven_day'), at: await $.clock.now() }
+      void $.store.set('claude', mine).catch(() => {})
+    }
     await update($, usage, u => apply(u, {
       ctx: { pct: e.context.percent ?? u.ctx.pct, resetsAt: null },
-      c5: e.rateLimits.length ? fromLimits(e.rateLimits, 'five_hour') : u.c5,
-      c7: e.rateLimits.length ? fromLimits(e.rateLimits, 'seven_day') : u.c7,
+      c5: e.rateLimits.length && mine ? mine.c5 : u.c5,
+      c7: e.rateLimits.length && mine ? mine.c7 : u.c7,
     }))
     return next(e)
   })
 
   on('turn.complete', async ($, e, next) => {
-    void readGemini($)
+    void readGemini($, true)
     return next(e)
   })
 
