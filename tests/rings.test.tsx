@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { apply, drawRing, drawTip, geminiTooltip, parseAgyTasks, parseAgyUsage, untilReset } from '../hooks/register'
+import { apply, drawRing, drawTip, geminiTooltip, newest, parseAgyTasks, parseAgyUsage, stamped, untilReset } from '../hooks/register'
 
 const NOW = Date.parse('2026-12-03T12:00:00Z')
 
@@ -95,4 +95,17 @@ test('a new task list is a change, the same list is not', () => {
   const v = apply(u, { tasks: [] })
   expect(v).not.toBe(u)
   expect(apply(v, { tasks: [] })).toBe(v)
+})
+
+test('sessions share the newest reading, and ignore a store value of another shape', () => {
+  const old = { at: 1 }, fresh = { at: 2 }
+  expect(newest(old, fresh)).toBe(fresh)
+  expect(newest(fresh, old)).toBe(fresh)
+  expect(newest(null, old)).toBe(old)
+  expect(newest(old, null)).toBe(old)
+  expect(newest(null, null)).toBeNull()
+  expect(stamped({ at: 5, c5: {} })).toEqual({ at: 5, c5: {} })
+  expect(stamped({ c5: {} })).toBeNull()
+  expect(stamped('x')).toBeNull()
+  expect(stamped(undefined)).toBeNull()
 })
