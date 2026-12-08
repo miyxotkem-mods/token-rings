@@ -109,3 +109,54 @@ test('sessions share the newest reading, and ignore a store value of another sha
   expect(stamped('x')).toBeNull()
   expect(stamped(undefined)).toBeNull()
 })
+
+test('a spent ring carries a ! and pulses; a full one is a whole green ring with a check', () => {
+  expect(drawRing(g(100))).toContain('<rect')
+  expect(drawRing(g(100))).toContain('pulse 0.8s')
+  expect(drawRing(g(99))).not.toContain('<rect')
+  const full = drawRing(g(0))
+  expect(full).toContain('stroke="#5dcaa5"')
+  expect(full).toContain('<path')
+  expect(full).toContain('stroke-dasharray="44.0')
+  expect(drawRing(g(3))).not.toContain('<path')
+})
+
+test('a refilled ring spins as it draws itself whole, then draws its check; a full one stays still', () => {
+  const refilled = drawRing(g(0, 64))
+  expect(refilled).toContain('@keyframes sweep{from{stroke-dasharray:0 ')
+  expect(refilled).toContain('animation:spin 1s')
+  expect(refilled).toContain('animation:tick .4s ease-out 1s both')
+  for (const still of [drawRing(g(0, 0)), drawRing(g(0))]) {
+    expect(still).not.toContain('spin')
+    expect(still).not.toContain('tick')
+  }
+})
+
+test('colors off: white rings, but the pulse, the ! and the check stay', () => {
+  for (const p of [0, 80, 95, 100]) {
+    const ring = drawRing(g(p), false)
+    expect(ring).not.toMatch(/#ffcc4d|#ff5f56|#5dcaa5/)
+  }
+  expect(drawRing(g(80), false)).toContain('pulse 2s')
+  expect(drawRing(g(100), false)).toContain('<rect')
+  expect(drawRing(g(0), false)).toContain('<path')
+})
+
+test('/ring-colors flips the colors and keeps the choice for every session', async ($, on) => {
+  const saved: unknown[] = []
+  on('store.set', (_, e) => { saved.push((e as { value: unknown }).value); return { value: { isSet: true } } })
+  const run = () => $.command.run({ command: 'ring-colors' } as never) as Promise<{ text: string }>
+  expect((await run()).text).toBe('Ring colors off.')
+  expect((await run()).text).toBe('Ring colors on.')
+  expect(saved).toEqual([false, true])
+})
+
+test('a ring just spent sends a wave through it and fades its ! in; one that stays spent only pulses', () => {
+  const spent = drawRing(g(100, 93))
+  expect(spent).toContain('animation:wave .9s ease-out .9s both')
+  expect(spent).toContain('animation:show .3s ease-out .9s backwards,pulse 0.8s')
+  for (const still of [drawRing(g(100, 100)), drawRing(g(100))]) {
+    expect(still).not.toContain('wave')
+    expect(still).toContain('pulse 0.8s')
+  }
+})

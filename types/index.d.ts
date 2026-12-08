@@ -13,6 +13,10 @@ export type Usage = {
 
 declare module 'claude-code' {
   interface PluginState {
-    'token-rings': { usage: Usage }
+    'token-rings': {
+      usage: Usage
+      /** ring colors on (yellow, red, green); /ring-colors flips it */
+      colors: boolean
+    }
   }
 }
