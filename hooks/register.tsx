@@ -174,10 +174,10 @@ export function geminiTooltip(tasks: readonly string[] | null | undefined): stri
 let geminiBusy = false // agy can take seconds; never stack runs
 
 // Readings shared by all sessions through $.store (one JSON file they all read). A session's own rate limits are those
-// of its last request, so an idle one would show old figures; and one agy run a minute serves every session.
+// of its last request, so an idle one would show old figures; and one agy run after a turn serves every session.
 type SharedClaude = { c5: Gauge; c7: Gauge; at: number }
 type SharedGemini = { g5?: Gauge; g7?: Gauge; tasks?: string[]; at: number }
-const GEMINI_EVERY = 55000 // under the minute timer, so the session whose turn it is never just misses it
+const GEMINI_EVERY = 55000 // a session starting this soon after another's reading takes it instead of running agy
 
 // the store is a file on disk: take only what has the shape we wrote
 export const stamped = <T extends { at: number }>(v: unknown): T | null =>
@@ -199,7 +199,7 @@ async function readClaude($: Engine) {
   }))
 }
 
-// force: after a turn, read now rather than take a reading up to a minute old
+// force: after a turn, read now rather than take another session's reading up to GEMINI_EVERY old
 async function readGemini($: Engine, force = false) {
   if (geminiBusy) return
   geminiBusy = true
@@ -249,7 +249,8 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await readClaude($)
     void readGemini($) // not awaited: agy takes seconds and the session should not wait on it
-    // every minute (also redraws the reset countdowns), plus after each turn (below)
+    // every minute: Claude rings and reset countdowns. Gemini only after each turn (below):
+    // agy opens console windows for its MCP servers, which flashed on screen every minute
     const syncColors = async () => {
       const v = await $.store.get('colors').catch(() => null)
       if (typeof v === 'boolean') await update($, colors, () => v)
@@ -259,7 +260,6 @@ export const register: Register = on => {
     $.clock.every(60000, () => {
       void syncColors().catch(() => {})
       void readClaude($).catch(() => {})
-      void readGemini($)
     })
     return next(e)
   })

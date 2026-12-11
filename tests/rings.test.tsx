@@ -1,4 +1,4 @@
-import { expect, test } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
 
 import { apply, drawRing, drawTip, geminiTooltip, newest, parseAgyTasks, parseAgyUsage, stamped, untilReset } from '../hooks/register'
 
@@ -149,6 +149,24 @@ test('/ring-colors flips the colors and keeps the choice for every session', asy
   expect((await run()).text).toBe('Ring colors off.')
   expect((await run()).text).toBe('Ring colors on.')
   expect(saved).toEqual([false, true])
+})
+
+test('the minute timer reads Claude but never runs agy, whose MCP servers flash console windows', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  mock.store(on)
+  const ran: string[] = []
+  let claudeReads = 0
+  on('process.run', (_, e) => { ran.push(e.argv[0]); return { value: { exitCode: 1, stdout: '', stderr: '' } } as never })
+  on('session.usage', () => { claudeReads++; return { value: { context: { percent: null }, rateLimits: [] } } as never })
+  on('command.register', () => ({ value: { command: 'ring-colors' } }) as never)
+  on('session.start', (_, e) => ({ cwd: e.cwd }) as never)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true } as never)
+  await clock.settle()
+  const atStart = ran.length // the one reading a new session takes
+  const readsAtStart = claudeReads
+  await clock.advance(3 * 60000)
+  expect(ran.length).toBe(atStart)
+  expect(claudeReads).toBe(readsAtStart + 3)
 })
 
 test('a ring just spent sends a wave through it and fades its ! in; one that stays spent only pulses', () => {
