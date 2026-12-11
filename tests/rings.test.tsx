@@ -156,7 +156,7 @@ test('the minute timer reads Claude but never runs agy, whose MCP servers flash 
   mock.store(on)
   const ran: string[] = []
   let claudeReads = 0
-  on('process.run', (_, e) => { ran.push(e.argv[0]); return { value: { exitCode: 1, stdout: '', stderr: '' } } as never })
+  on('process.run', (_, e) => { ran.push(e.argv.join(' ')); return { value: { exitCode: 1, stdout: '', stderr: '' } } as never })
   on('session.usage', () => { claudeReads++; return { value: { context: { percent: null }, rateLimits: [] } } as never })
   on('command.register', () => ({ value: { command: 'ring-colors' } }) as never)
   on('session.start', (_, e) => ({ cwd: e.cwd }) as never)
